@@ -4,6 +4,18 @@
 
 供获授权的 Deadlock 观战席和导播使用。雷达标出双方接近、交火、击杀及可能发生团战的区域，镜头仍由导播手动控制。
 
+## 实机演示
+
+留意雷达右侧的标记。交火变成击杀时，中央仍在战斗。下方动图从同一段 9 秒录像中裁出雷达和游戏画面，并排展示。
+
+[![雷达同步标出右侧交火与击杀，中央仍在交火](docs/shiftcue-demo.webp)](https://github.com/ZerothQAQ/ShiftCueRadar/releases/download/v0.3.0/ShiftCue-Radar-v0.3.0-Demo.mp4)
+
+**[下载完整录像](https://github.com/ZerothQAQ/ShiftCueRadar/releases/download/v0.3.0/ShiftCue-Radar-v0.3.0-Demo.mp4)** · 1 分 57 秒 · 1080p60 · 153 MB
+
+录像开头展示启动和选局。跳到 **01:20** 可以看到雷达与观战画面同步运行，**01:33** 开始是上方动图中的交战。
+
+## 界面
+
 | 交火定位 | 雷达设置 |
 | --- | --- |
 | ![左侧发生交火](docs/radar-zh.png) | ![截图开关与语言设置](docs/settings-zh.png) |

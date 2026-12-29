@@ -4,6 +4,18 @@
 
 A floating radar for authorized Deadlock observers and production crews. Keep the game camera under manual control while watching for nearby opponents, verified damage, kills and potential team fights.
 
+## Demo
+
+Watch the right side of the radar as the skirmish ends in a kill. The radar and spectator view below are cropped from the same nine seconds of the recording.
+
+[![ShiftCue flags a fight, then a kill on the right while combat continues in the center](docs/shiftcue-demo.webp)](https://github.com/ZerothQAQ/ShiftCueRadar/releases/download/v0.3.0/ShiftCue-Radar-v0.3.0-Demo.mp4)
+
+**[Download the full recording](https://github.com/ZerothQAQ/ShiftCueRadar/releases/download/v0.3.0/ShiftCue-Radar-v0.3.0-Demo.mp4)** · 1 min 57 sec · 1080p60 · 153 MB
+
+Skip to **01:20** for the radar alongside live gameplay, or **01:33** for the exchange shown above. The full recording starts with setup and match selection.
+
+## Interface
+
 | Spectator radar | Settings |
 | --- | --- |
 | ![Fight marked on the left side](docs/radar-en.png) | ![Screenshot and language controls](docs/settings-en.png) |
