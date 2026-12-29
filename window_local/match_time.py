@@ -5,6 +5,7 @@ check continuity separately. There is no time prior or access to a replay.
 """
 from itertools import product
 
+import cv2
 import numpy as np
 
 
@@ -97,10 +98,7 @@ def _match(tile):
     return (100*int(digits[0])+10*int(digits[1])+int(digits[2]))*60+10*int(digits[4])+int(digits[5])
 
 
-def read_clock(bgr):
-    """Return the visible integer game second, or None for an uncertain crop."""
-    if not isinstance(bgr,np.ndarray) or bgr.shape!=(24,69,3) or bgr.dtype!=np.uint8:
-        return None
+def _read_native(bgr):
     # The bar is translucent. Estimate its changing brightness per column
     # rather than binarizing all scenes at one global threshold.
     im=bgr[:,_START:_END].mean(axis=2,dtype=np.float32)
@@ -114,3 +112,37 @@ def read_clock(bgr):
         return None
     bands=np.lib.stride_tricks.sliding_window_view(ink,7,axis=0).transpose(0,2,1)
     return _match(bands)
+
+
+# Some window sizes retain a larger, slightly lower HUD clock after the
+# client area is scaled to 720p. Keep the original clock template and its
+# ambiguity checks. Only the sampling grid changes, never the map crop.
+_SCALED_GRIDS = tuple(
+    np.meshgrid((np.arange(69, dtype='f')-34)*1.12+34+dx,
+                (np.arange(24, dtype='f')-11)*1.12+11+1.5)
+    for dx in (-.75, -.5, -.25, 0., .25, .5, .75)
+)
+
+
+def read_clock(bgr):
+    """Return one confident reading. The caller still verifies advancing seconds."""
+    if not isinstance(bgr,np.ndarray) or bgr.shape!=(24,69,3) or bgr.dtype!=np.uint8:
+        return None
+    tick = _read_native(bgr)
+    if tick is not None:
+        return tick
+    # No retry for a flat HUD strip or a crop with no lower digit strokes.
+    bottom = bgr[14:17, _START:_END].mean(axis=2, dtype=np.float32)
+    if np.count_nonzero(bottom > np.median(bgr[17:20, _START:_END]) + 48) < 5:
+        return None
+    votes = 0
+    for x, y in _SCALED_GRIDS:
+        sample = cv2.remap(bgr, x, y, cv2.INTER_CUBIC)
+        candidate = _read_native(sample)
+        if candidate is None:
+            continue
+        if tick is not None and candidate != tick:
+            return None
+        tick = candidate
+        votes += 1
+    return tick if votes >= 2 else None

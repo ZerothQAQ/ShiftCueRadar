@@ -49,7 +49,11 @@ Drag the radar to move it. **Ctrl+Alt+L** toggles click-through, **Ctrl+Alt+H** 
 
 Dashed rings indicate proximity. Health loss alone cannot identify the attacker. A red fight ring requires a verified enemy damage event. The pink cross distinguishes a confirmed kill from an inferred death by its label. Yellow corners identify an area where a team fight may develop. Forecasts are uncertain. They do not control the game.
 
-Broadcast modes consult [active matches](https://api.deadlock-api.com/v1/matches/active) and [public broadcast URLs](https://api.deadlock-api.com/v1/matches/live/urls). Only the selected game is retried, after 10, 20, 40 and then 60 seconds. Rate limits can extend the wait. Missing broadcasts, time drift, occlusion and HUD changes can all reduce detection. Map-only mode cannot confirm damage.
+Broadcast modes consult [active matches](https://api.deadlock-api.com/v1/matches/active) and [public broadcast URLs](https://api.deadlock-api.com/v1/matches/live/urls). Only the selected game is retried, after 10, 20, 40 and then 60 seconds. Rate limits can extend the wait.
+
+**Request feed in 0.3.1** appears at the bottom of modes 02, 03 and 07 when a listed 6v6 match has an open spectator slot but no broadcast URL. Disable click-through first. Click only if authorized to spectate. The radar rechecks the match and prefers any newly listed feed. If needed, the API can join once as a spectator, which may use one slot. Manual requests have a ten-minute cooldown per process. Automatic retries only look for existing feeds.
+
+**Reading clock** means the game clock has not advanced reliably across multiple readings. Keep the clock and default minimap visible at normal speed. Map-only mode cannot confirm damage.
 
 ### Data and source
 

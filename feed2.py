@@ -295,13 +295,67 @@ def _retry_delay(exc,backoff):
     return None
 
 
-def _receive(mid,stop,network):
+class FeedRequest:
+    """A click can interrupt a missing-URL wait, never an HTTP rate limit."""
+    def __init__(self,mid):
+        self.mid=mid
+        self._lock=threading.Lock()
+        self._clicked=threading.Event()
+        self._offered=False
+        self._permit=False
+        self._next=0.
+
+    def available(self,mid):
+        with self._lock:
+            return mid==self.mid and self._offered
+
+    def cooling_down(self):
+        with self._lock:
+            return time.monotonic()<self._next
+
+    def click(self,mid):
+        with self._lock:
+            if mid!=self.mid or not self._offered:return False
+            self._offered=False
+            self._clicked.set()
+            return True
+
+    def wait(self,stop,delay):
+        until=time.monotonic()+delay
+        with self._lock:
+            self._clicked.clear()
+            self._offered=time.monotonic()>=self._next
+        while not stop.is_set():
+            left=until-time.monotonic()
+            if left<=0 or self._clicked.wait(min(left,.10)):break
+        with self._lock:
+            self._offered=False
+            self._permit=self._clicked.is_set() and not stop.is_set()
+            return self._permit
+
+    def consume(self,mid):
+        with self._lock:
+            if not self._permit or self.mid!=mid:return False
+            self._permit=False
+            self._next=time.monotonic()+600
+            return True
+
+    def disarm(self):
+        with self._lock:
+            self._permit=False
+
+
+def _receive(mid,stop,network,request=None):
     """One stream at a time, rechecking the same code on each new connection."""
-    backoff=10
+    backoff=10;manual=False
+    def authorize(code):
+        return not stop.is_set() and request.consume(code)
     while not stop.is_set():
+        offer=False
         try:
             processor=Structured(mid)
-            for rows in broadcast.frames(mid,on_combat=processor.event):
+            options={'authorize':authorize} if manual else {}
+            for rows in broadcast.frames(mid,on_combat=processor.event,**options):
                 if stop.is_set():return
                 record=processor.rows(rows)
                 network.put((time.monotonic(),record),timeout=2)
@@ -311,18 +365,27 @@ def _receive(mid,stop,network):
         except Exception as exc:
             delay=_retry_delay(exc,backoff)
             reason=failure(exc)
+            offer=isinstance(exc,broadcast.NotListed) and exc.can_request
+            if offer and request and request.cooling_down():
+                reason=StatusText('requested')
             if isinstance(exc,HTTPError):exc.close()
+        finally:
+            if manual:request.disarm()
         if stop.is_set():return
         if delay is None:
             network.put((-1.,reason))
             return
         network.put((time.monotonic()+delay,reason))
-        if stop.wait(delay):return
+        manual=False
+        if offer and request is not None and request.mid==mid:
+            manual=request.wait(stop,delay)
+        elif stop.wait(delay):return
+        if stop.is_set():return
         backoff=min(60,2*backoff)
-        network.put((0.,StatusText('reconnecting')))
+        network.put((0.,StatusText('requesting' if manual else 'reconnecting')))
 
 
-def live(mid,stop,screen=None):
+def live(mid,stop,screen=None,request=None):
     """Capture and stream never block one another. Local contacts survive network loss."""
     network=queue.Queue(maxsize=300)
     visuals=deque(maxlen=2)
@@ -337,7 +400,9 @@ def live(mid,stop,screen=None):
     if screen:
         capture_task=threading.Thread(target=camera,daemon=True)
         capture_task.start()
-    if mid:threading.Thread(target=_receive,args=(mid,stop,network),daemon=True).start()
+    if mid:
+        args=(mid,stop,network) if request is None else (mid,stop,network,request)
+        threading.Thread(target=_receive,args=args,daemon=True).start()
     actions=Alerts()
     synced=bool(screen and mid)
     source='synced' if synced else 'window' if screen else 'broadcast'
@@ -405,6 +470,8 @@ def live(mid,stop,screen=None):
                 remote=dict(remote,alert=False)
             else:
                 current.update(match=mid,source='window',fallback=msg if msg!='hold' else tr('等待同步','Waiting for sync'),clock_verified=False)
+                if sec is None and current.get('image') is not None:
+                    current['waiting_clock']=True
                 yield current
             last_sent=now
         else:

@@ -187,6 +187,10 @@ _MESSAGES={
     'missing': ('活动列表暂未找到本局','Match not listed yet'),
     'url_only': ('已有广播，待确认对局','Checking match'),
     'no_url': ('已找到12人局，等待广播','6v6 found, no feed yet'),
+    'full': ('观战席已满，等公开广播','No free spectator slots'),
+    'requesting': ('正在请求本局广播','Requesting this match'),
+    'requested': ('已请求，等待公开广播','Requested, awaiting feed'),
+    'displaced': ('连接被替换，请检查其他雷达','Stream replaced. Check other instances'),
     'incomplete': ('等待12人名单','Waiting for 12 players'),
     'wrong_mode': ('此模式不支持，请核对局码','Unsupported mode · check ID'),
     'invalid_url': ('本局广播地址无效','Invalid feed address'),
@@ -224,6 +228,7 @@ class StatusText(str):
 
 def failure(exc):
     if isinstance(exc,HTTPError):
+        if exc.code==409:return StatusText('displaced')
         if exc.code==429:return StatusText('rate_limit')
         if exc.code in (401,403):return StatusText('denied')
         return 'HTTP '+str(exc.code)

@@ -9,7 +9,7 @@ import queue
 import sys
 import threading
 import time
-from feed2 import NAMES, live, playback
+from feed2 import NAMES, live, playback, FeedRequest
 from window_local import radar, grab
 from personal.mapview import run
 from personal.settings import HAS_ZH
@@ -41,7 +41,8 @@ def messages(args,stop):
     elif args.screen_demo:
         yield from example(True)
     else:
-        yield from live(args.sync or args.broadcast,stop,None if args.broadcast else radar)
+        yield from live(args.sync or args.broadcast,stop,None if args.broadcast else radar,
+                        request=args.request)
 
 
 def annotate(m):
@@ -168,9 +169,11 @@ def main():
         else:args.broadcast=value
     q=queue.Queue()
     stop=threading.Event()
+    mid=args.sync or args.broadcast
+    args.request=FeedRequest(mid) if mid else None
     worker=threading.Thread(target=runner,args=(args,q,stop),daemon=True)
     worker.start()
-    try:run(q,stop,allow_capture=args.allow_capture)
+    try:run(q,stop,allow_capture=args.allow_capture,request=args.request)
     finally:
         stop.set()
         worker.join(1.5)

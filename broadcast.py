@@ -1,4 +1,4 @@
-"""Read-only adapter for publicly listed Deadlock spectator broadcasts.
+"""Public Deadlock broadcasts with optional operator-requested spectating.
 
 The clock is the broadcast's game time. Arrival timestamps can come in bursts
 and must not be interpreted as the clock of the observer's rendered game.
@@ -31,7 +31,7 @@ class _NoRedirect(HTTPRedirectHandler):
 
 def _request(path, accept):
     req = Request(BASE + path, headers={"Accept": accept, "User-Agent": "ShiftCue/1.0"})
-    return build_opener(_NoRedirect).open(req, timeout=15)
+    return build_opener(_NoRedirect).open(req, timeout=30 if accept == "text/event-stream" else 15)
 
 
 def _listing(path, limit):
@@ -54,9 +54,14 @@ def _code(row):
 
 class NotListed(LookupError):
     """A specific listing result, distinct from decoder KeyError/IndexError."""
-    def __init__(self, reason):
+    def __init__(self, reason, open_slots=None):
         self.reason = reason
+        self.open_slots = open_slots
         super().__init__("match_not_public", reason)
+
+    @property
+    def can_request(self):
+        return self.reason == "no_url" and type(self.open_slots) is int and self.open_slots > 0
 
 
 def _public_streams(match_id=None):
@@ -87,7 +92,10 @@ def _public_streams(match_id=None):
             if all(type(r.get("game_mode")) is int and r["game_mode"] != 1 for r in matches):
                 raise NotListed("wrong_mode")
             raise NotListed("incomplete")
-        raise NotListed("invalid_url" if advertised else "no_url")
+        if advertised:
+            raise NotListed("invalid_url")
+        slots = matches[0].get("open_spectator_slots") if len(matches) == 1 else None
+        raise NotListed("full" if slots == 0 else "no_url", slots)
     return streams
 
 
@@ -142,18 +150,27 @@ def _sse(stream):
     while True:
         raw = stream.readline(300_001)
         if not raw:
-            raise RuntimeError("stream_closed")
+            raise RuntimeError("stream_error" if event == "error" else "stream_closed")
         if len(raw) > 300_000:
             raise RuntimeError("oversized_row")
         line = raw.decode("utf8").strip()
+        if event == "error" and (not line or line.startswith("data:")):
+            # Only expose a numeric status. The server error text may contain a URL.
+            try:
+                payload = json.loads(line[5:])
+            except ValueError:
+                payload = None
+            status = payload.get("status") if isinstance(payload, dict) else None
+            if status in (401, 403, 409, 429):
+                from urllib.error import HTTPError
+                raise HTTPError(BASE, status, "SSE status", {}, None)
+            raise RuntimeError("stream_error")
         if not line:
             event = "message"
         elif line.startswith("event:"):
             event = line[6:].strip()
             if event == "end":
                 raise RuntimeError("stream_ended")
-            if event == "error":
-                raise RuntimeError("stream_error")
         elif line.startswith("data:") and event == "message":
             row = json.loads(line[5:])
             if (not isinstance(row, dict) or type(row.get("tick")) is not int or row["tick"] < 0
@@ -392,11 +409,13 @@ def _decode(mid, rows, on_combat=None):
             yield sample
 
 
-def frames(match_id: int, on_combat=None):
+def frames(match_id: int, on_combat=None, *, authorize=None):
     """Yield 5 Hz seat lists. Incomplete lists indicate a gap, never fill forward.
 
     Only match codes are accepted. The URL returned by the public listing is
     passed back to the same API as query data. The client never visits it.
+    Without a URL, only an explicit one-shot operator approval for this public
+    6v6 game with an available seat can request spectating by match ID.
     Supply on_combat to get ordered contact callbacks before the corresponding
     5 Hz frame. Omit it to use the original three-table query. Never assume that
     callback arrival is aligned with the observer's rendered clock.
@@ -405,10 +424,16 @@ def frames(match_id: int, on_combat=None):
         raise ValueError("invalid_match_id")
     if on_combat is not None and not callable(on_combat):
         raise TypeError("invalid_combat_handler")
-    address = _public_streams(match_id).get(match_id)
-    if address is None:
-        raise NotListed("missing")
-    params = urlencode({"query": _query(on_combat is not None), "broadcast_url": address})
+    try:
+        address = _public_streams(match_id).get(match_id)
+        if address is None:
+            raise NotListed("missing")
+        target = {"broadcast_url": address}
+    except NotListed as exc:
+        if not exc.can_request or authorize is None or not authorize(match_id):
+            raise
+        target = {"match_id": match_id}
+    params = urlencode({"query": _query(on_combat is not None), **target})
     with _request("demo/live/query?" + params, "text/event-stream") as resp:
         if resp.headers.get_content_type() != "text/event-stream":
             raise RuntimeError("missing_sse")

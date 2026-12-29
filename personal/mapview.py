@@ -173,7 +173,10 @@ def render(message, scale=1., tick=0., locked=False, keys=None, hover=None,
         text(x,16,title,18 if action=='exit'else 12,JADE if locked and action=='lock'else INK,False,'mm',37)
     text(13,49,tr(SOURCES,SOURCES_EN).get(source,tr('观战雷达','Radar')),12,JADE,True,limit=107)
     if message.get('match'):text(172,49,'#'+str(message['match']),11,DIM,False,'mm',100)
-    text(W-13,49,clock(message.get('second')),16,INK,True,'rm')
+    if message.get('waiting_clock'):
+        text(W-13,49,tr('等待赛时','Reading clock'),11,GOLD,True,'rm',98)
+    else:
+        text(W-13,49,clock(message.get('second')),16,INK,True,'rm')
     has_map=raw is not None or bool(seats)
     if raw is not None:
         canvas=Image.fromarray(raw[:,:,::-1].copy()).crop(CROP)
@@ -321,13 +324,20 @@ def render(message, scale=1., tick=0., locked=False, keys=None, hover=None,
     if active:footer=tr('设置','Settings')
     if not notice and hover=='lock':footer=tr('解除鼠标穿透','Disable click-through') if locked else tr('鼠标穿透 · 点击可操作游戏','Click-through passes clicks to the game')
     if not notice and hover=='shot':footer=tr('保存当前雷达面板为 PNG','Save this radar panel as a PNG')
-    text(190,497,footer,11,JADE if active else GOLD if notice else DIM,False,'mm',284)
+    if message.get('offer_feed') and not locked and not active and not notice:
+        rect(50,482,334,513,'#8df4d8' if hover=='request' else JADE,6)
+        text(192,497,tr('请求本局广播 · 可能占用 1 个观战席位',
+                        'Request feed · may use 1 spectator slot'),12,BG,True,'mm',272)
+    else:
+        text(190,497,footer,11,JADE if active else GOLD if notice else DIM,False,'mm',284)
     return im.resize(size_for(scale),Image.Resampling.LANCZOS)
 
 
 class Window:
-    def __init__(self,root,keys,messages,stop,allow_capture=False,screenshot_dir=None):
+    def __init__(self,root,keys,messages,stop,allow_capture=False,screenshot_dir=None,request=None):
         self.root,self.keys,self.messages,self.stop=root,keys,messages,stop
+        self.request=request
+        self.offer_visible=False
         self.allow_capture=allow_capture
         self.capturable=allow_capture
         self.screenshot_dir=Path(screenshot_dir) if screenshot_dir is not None else HOME/'screenshots'
@@ -399,6 +409,8 @@ class Window:
         self.paint()
     def button(self,e):
         if self.settings_open:return settings.button(e.x/self.ratio,e.y/self.ratio)
+        if self.offer_visible and 50<=e.x/self.ratio<=334 and 482<=e.y/self.ratio<=513:
+            return 'request'
         if e.y/self.ratio>=480 and 0<=e.x/self.ratio<=41:return 'settings'
         if e.y/self.ratio>34:return None
         x=e.x/self.ratio
@@ -418,6 +430,12 @@ class Window:
         if self.pressed and self.pressed==self.button(e):self.action(self.pressed)
         self.drag=self.pressed=None
     def action(self,key):
+        if key=='request' and self.offer_visible and not self.locked and not self.hidden:
+            if self.request.click(self.raw.get('match')):
+                self.notice=tr('正在核对本局与观战空位','Checking match and available slots')
+                self.notice_until=time.monotonic()+2
+            self.paint()
+            return
         if key=='settings' and not self.locked:
             self.settings_open=True
             self.notice='';self.hover=None;self.shown=None
@@ -448,8 +466,13 @@ class Window:
         now=time.monotonic()
         data=stale_view(self.raw,now-self.arrival)
         notice=self.notice if now<self.notice_until else ''
+        self.offer_visible=bool(self.request and not self.settings_open and not self.locked
+                                and not self.hidden and not notice and self.hover!='settings'
+                                and data.get('state') not in ('error','ended')
+                                and self.request.available(data.get('match')))
+        if self.offer_visible:data=dict(data,offer_feed=True)
         ident=(None if self.settings_open else self.arrival,data.get('state'),self.locked,self.hover,
-               self.settings_open,ui.english(),self.allow_capture,
+               self.settings_open,ui.english(),self.allow_capture,self.offer_visible,
                int(now*5)if data.get('contacts')else 0,tuple(self.keys.keys.items()),self.capturable,notice)
         if ident==self.shown:return
         self.shown=ident
@@ -476,7 +499,7 @@ class Window:
         self.root.after(40,self.pump)
 
 
-def run(messages,stop,allow_capture=False):
+def run(messages,stop,allow_capture=False,request=None):
     try:ctypes.WinDLL('user32').SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     except AttributeError:ctypes.WinDLL('user32').SetProcessDPIAware()
     root=tk.Tk()
@@ -484,7 +507,7 @@ def run(messages,stop,allow_capture=False):
     keys=Shortcuts(screenshot=True)
     try:
         keys.start();keys.ready.wait(1)
-        window=Window(root,keys,messages,stop,allow_capture=allow_capture)
+        window=Window(root,keys,messages,stop,allow_capture=allow_capture,request=request)
         if not stop.is_set():
             window.restore()
             root.after(0,window.pump)

@@ -3,7 +3,7 @@ import os
 import sys
 from pathlib import Path
 
-VERSION = '0.3.0'
+VERSION = '0.3.1'
 LANGS = ('zh', 'en')
 BASE = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent
 _language = 'zh'
